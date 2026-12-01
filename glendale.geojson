@@ -1,0 +1,252 @@
+{
+ "type": "FeatureCollection",
+ "name": "Glendale Speed Safety Program camera corridors",
+ "source": "City of Glendale program map (glendalespeedsafety.com), copied 2026-11-29. Speed limits from OpenStreetMap where tagged.",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "StreetName": "Glendale Ave",
+    "XStreet1": "Monterey Rd",
+    "XStreet2": "Verdugo Rd",
+    "speed_limit": null,
+    "halfWidth": 15,
+    "city": "Glendale",
+    "LocationNu": 1
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -118.241913,
+      34.156182
+     ],
+     [
+      -118.239921,
+      34.158819
+     ],
+     [
+      -118.236072,
+      34.161357
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "StreetName": "Brand Blvd",
+    "XStreet1": "Magnolia Ave",
+    "XStreet2": "Maple St",
+    "speed_limit": 25,
+    "halfWidth": 15,
+    "city": "Glendale",
+    "LocationNu": 2
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -118.254907,
+      34.131221
+     ],
+     [
+      -118.25496,
+      34.138329
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "StreetName": "Glenoaks Blvd",
+    "XStreet1": "Kenilworth Ave",
+    "XStreet2": "Central Ave",
+    "speed_limit": 40,
+    "halfWidth": 15,
+    "city": "Glendale",
+    "LocationNu": 3
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -118.266993,
+      34.159644
+     ],
+     [
+      -118.263219,
+      34.159394
+     ],
+     [
+      -118.257725,
+      34.159459
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "StreetName": "San Fernando Rd",
+    "XStreet1": "California Ave",
+    "XStreet2": "Colorado St",
+    "speed_limit": null,
+    "halfWidth": 15,
+    "city": "Glendale",
+    "LocationNu": 4
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -118.273417,
+      34.149947
+     ],
+     [
+      -118.269487,
+      34.142317
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "StreetName": "Glenoaks Blvd",
+    "XStreet1": "Rosedale Ave",
+    "XStreet2": "Cleveland Rd",
+    "speed_limit": 40,
+    "halfWidth": 15,
+    "city": "Glendale",
+    "LocationNu": 5
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -118.283367,
+      34.166514
+     ],
+     [
+      -118.279927,
+      34.164016
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "StreetName": "Glenoaks Blvd",
+    "XStreet1": "Allen Ave",
+    "XStreet2": "Ruberta Ave",
+    "speed_limit": 40,
+    "halfWidth": 15,
+    "city": "Glendale",
+    "LocationNu": 6
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -118.293537,
+      34.173942
+     ],
+     [
+      -118.286782,
+      34.168994
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "StreetName": "Brand Blvd",
+    "XStreet1": "Harvard St",
+    "XStreet2": "Lexington Dr",
+    "speed_limit": 25,
+    "halfWidth": 15,
+    "city": "Glendale",
+    "LocationNu": 7
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -118.255025,
+      34.144393
+     ],
+     [
+      -118.255034,
+      34.151735
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "StreetName": "Central Ave",
+    "XStreet1": "Broadway",
+    "XStreet2": "Doran Ave",
+    "speed_limit": 35,
+    "halfWidth": 15,
+    "city": "Glendale",
+    "LocationNu": 8
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -118.25789,
+      34.146861
+     ],
+     [
+      -118.257958,
+      34.154617
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "StreetName": "Chevy Chase Dr",
+    "XStreet1": "Lilac Ln",
+    "XStreet2": "Sinclair Ave",
+    "speed_limit": 30,
+    "halfWidth": 15,
+    "city": "Glendale",
+    "LocationNu": 9
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -118.232548,
+      34.151948
+     ],
+     [
+      -118.232048,
+      34.152064
+     ],
+     [
+      -118.22619,
+      34.154816
+     ],
+     [
+      -118.22387,
+      34.15554
+     ],
+     [
+      -118.22306,
+      34.156119
+     ]
+    ]
+   }
+  }
+ ]
+}

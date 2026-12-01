@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Road Watch">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Road Watch</title>
+<link rel="stylesheet" href="leaflet.css">
+<script src="leaflet.js"></script>
+<style>
+  :root{--bg:#111418;--card:#1b2026;--fg:#e8ecf0;--mut:#8b96a3;--ok:#2fb36d;--warn:#ff5a36;--acc:#4da3ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 14px 40px}
+  h1{font-size:18px;margin:14px 0 10px;font-weight:600}
+  .card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
+  #banner{border-radius:18px;padding:22px 16px;text-align:center;background:var(--card);transition:background .2s}
+  #banner.alert{background:var(--warn);animation:pulse .6s infinite alternate}
+  @keyframes pulse{to{filter:brightness(1.25)}}
+  #bigline{font-size:30px;font-weight:700}
+  #subline{color:var(--mut);margin-top:4px}
+  #banner.alert #subline{color:#fff}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  button,label.btn{background:#2a323b;color:var(--fg);border:0;border-radius:10px;padding:12px 14px;font-size:15px;flex:1;min-width:120px;text-align:center}
+  button.primary{background:var(--acc);color:#001}
+  button.stop{background:#5a2a2a}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+  .stats b{display:block;font-size:20px}
+  .stats span{color:var(--mut);font-size:12px}
+  textarea,input[type=text],input[type=url],select,input[type=number]{width:100%;background:#0e1115;color:var(--fg);border:1px solid #2a323b;border-radius:10px;padding:10px;font-size:14px}
+  textarea{height:90px;font-family:ui-monospace,monospace}
+  small{color:var(--mut)}
+  .sw{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
+  input[type=checkbox]{width:22px;height:22px}
+  #log{font-size:12px;color:var(--mut);white-space:pre-wrap;max-height:120px;overflow:auto}
+  summary{cursor:pointer;font-weight:600}
+  #zlist{list-style:none;margin:8px 0 0;padding:0;max-height:320px;overflow:auto}
+  #zlist li{padding:8px 0;border-top:1px solid #2a323b;font-size:14px}
+  #zlist small{display:block}
+  #zlist li{cursor:pointer}
+  #mapcard{padding:0;overflow:hidden;position:relative;margin-top:12px}
+  #map{height:46vh;min-height:260px;background:#0e1115}
+  #map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}  /* dark map for night driving */
+  .leaflet-container{font:13px/1.3 system-ui,sans-serif}
+  .leaflet-control-attribution{background:#111418b0!important;color:var(--mut)!important}
+  .leaflet-control-attribution a{color:var(--mut)!important}
+  #follow{position:absolute;right:10px;bottom:28px;z-index:1000;flex:none;min-width:0;padding:9px 13px;background:#1b2026e6;border:1px solid #2a323b}
+  #follow.on{background:var(--acc);color:#001}
+  .me{position:relative;width:34px;height:34px}
+  .me .dot{position:absolute;left:10px;top:10px;width:14px;height:14px;border-radius:50%;background:var(--acc);border:3px solid #fff;box-shadow:0 0 6px #000a}
+  .me .arr{position:absolute;inset:0;transform-origin:50% 50%}
+  .me .arr:before{content:"";position:absolute;left:11px;top:-6px;border:6px solid transparent;border-bottom:12px solid var(--acc)}
+  .pop b{display:block}
+</style>
+</head>
+<body>
+<h1>Road Watch</h1>
+
+<div id="banner"><div id="bigline">Not tracking</div><div id="subline">Tap Start to begin</div></div>
+
+<div class="card" id="mapcard">
+  <div id="map"></div>
+  <button id="follow" class="on">Following you</button>
+</div>
+
+<div class="card stats">
+  <div><b id="spd">–</b><span id="spdU">mph</span></div>
+  <div><b id="hdg">–</b><span>heading</span></div>
+  <div><b id="cnt">0</b><span>camera segments</span></div>
+</div>
+
+<div class="row" style="margin-bottom:12px">
+  <button id="go" class="primary">Start</button>
+  <button id="test">Test alert</button>
+</div>
+
+<div class="card">
+  <b>Settings</b>
+  <div class="sw"><span>Units</span><select id="units" style="width:auto"><option value="mph">mph / ft</option><option value="kph">km/h / m</option></select></div>
+  <div class="sw"><span>Warn this many seconds ahead</span><input id="secs" type="number" min="5" max="60" value="20" style="width:80px"></div>
+  <div class="sw"><span>Minimum warning distance (m)</span><input id="minD" type="number" min="100" max="2000" value="300" style="width:80px"></div>
+  <div class="sw"><span>Single cameras: only ahead of me</span><input id="ahead" type="checkbox" checked></div>
+  <div class="sw"><span>Sound</span><input id="snd" type="checkbox" checked></div>
+  <div class="sw"><span>Voice</span><input id="voice" type="checkbox" checked></div>
+  <div class="sw"><span>Vibrate</span><input id="vib" type="checkbox" checked></div>
+</div>
+
+<div class="card">
+  <details><summary>Camera segments (<span id="zcnt">0</span>)</summary>
+    <small>Tap a segment to see it on the map. Each segment is a stretch of road. You're warned by voice only when you're driving along that road, in either direction, not when you cross it or drive on a road next to it.</small>
+    <ul id="zlist"></ul>
+  </details>
+</div>
+
+<div class="card">
+  <b>Camera data</b><br><small>Stored only on this phone. Road segments (GeoJSON or Esri JSON lines/polygons) become camera segments; single points (lat,lon lines, GPX, JSON) become single cameras. <span id="pcnt">0</span> single cameras loaded.</small>
+  <div class="row" style="margin:8px 0">
+    <button id="la" class="primary">Load Los Angeles cameras</button>
+    <button id="gl" class="primary">Load Glendale cameras</button>
+  </div>
+  <small>Glendale's 9 cameras are being installed now: warning notices only from January 2027, tickets from March 2027 (city schedule, may change).</small>
+  <textarea id="paste" placeholder="37.7749,-122.4194&#10;34.0522,-118.2437"></textarea>
+  <div class="row" style="margin-top:8px">
+    <button id="imp">Import pasted</button>
+    <label class="btn">Upload file<input id="file" type="file" hidden></label>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <input id="url" type="url" placeholder="https://… data URL" style="flex:2">
+    <button id="fetch">Fetch</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button id="mark">Mark camera here</button>
+    <button id="exp">Export</button>
+    <button id="clr" class="stop">Clear all</button>
+  </div>
+  <div class="sw"><span>Replace instead of merge on import</span><input id="replace" type="checkbox"></div>
+</div>
+
+<div class="card"><b>Log</b><div id="log"></div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const store={
+  get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){log('Storage failed: '+e.message)}}
+};
+// cams:  single cameras [[lat,lon],...]
+// zones: camera road segments {n:name, sl:speed limit, o:"North–South", b:axis bearing 0–179, w:half road width (m), l:centre line [[lat,lon],...]}
+let cams=store.get('cams',[]).filter(c=>!c[2]);   // drop zone points saved by the previous version
+let zones=store.get('zones',[]);
+let watchId=null,last=null,prev=null,wake=null,hdgSmooth=null;   // tracking state
+let cfg=Object.assign({units:'mph',secs:20,minD:300,ahead:true,snd:true,voice:true,vib:true},store.get('cfg',{}));
+if(!cfg.v2){cfg.voice=true;cfg.v2=true;store.set('cfg',cfg)}   // voice is now on by default
+function log(m){const l=$('log');l.textContent=new Date().toLocaleTimeString()+' '+m+'\n'+l.textContent.slice(0,1500)}
+
+// ---------- geometry ----------
+const R=6371000,rad=Math.PI/180;
+function dist(a,b,c,d){const x=(d-b)*rad*Math.cos((a+c)/2*rad),y=(c-a)*rad;return Math.sqrt(x*x+y*y)*R}
+function bearing(a,b,c,d){const y=Math.sin((d-b)*rad)*Math.cos(c*rad),x=Math.cos(a*rad)*Math.sin(c*rad)-Math.sin(a*rad)*Math.cos(c*rad)*Math.cos((d-b)*rad);return (Math.atan2(y,x)/rad+360)%360}
+function angDiff(a,b){let d=Math.abs(a-b)%360;return d>180?360-d:d}
+const lineDiff=(a,b)=>{const d=angDiff(a,b);return Math.min(d,180-d)};   // ignores direction of travel
+// flat metre coordinates around a reference point: [x east, y north]
+const proj=(lat0,lon0)=>{const k=111320*Math.cos(lat0*rad);return (a,b)=>[(b-lon0)*k,(a-lat0)*110540]};
+const unproj=(lat0,lon0)=>{const k=111320*Math.cos(lat0*rad);return (x,y)=>[+(lat0+y/110540).toFixed(6),+(lon0+x/k).toFixed(6)]};
+const hyp=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+const brgXY=(a,b)=>(Math.atan2(b[0]-a[0],b[1]-a[1])/rad+360)%360;
+function projSeg(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy;let t=L?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L:0;t=Math.max(0,Math.min(1,t));return [a[0]+t*dx,a[1]+t*dy]}
+function closestOn(line,p){let best=line[0],bd=1e18;for(let i=0;i<line.length-1;i++){const q=projSeg(p,line[i],line[i+1]),d=hyp(p,q);if(d<bd){bd=d;best=q}}return best}
+function resample(pts,step){
+  if(pts.length<2)return pts.slice();
+  const out=[pts[0]];let rem=0;
+  for(let i=1;i<pts.length;i++){const p=pts[i-1],q=pts[i],seg=hyp(p,q);if(!seg)continue;let s=step-rem;
+    for(;s<=seg;s+=step){const f=s/seg;out.push([p[0]+(q[0]-p[0])*f,p[1]+(q[1]-p[1])*f])}
+    rem=seg-(s-step)}
+  const L=pts[pts.length-1];if(hyp(out[out.length-1],L)>step/4)out.push(L);return out;
+}
+const DIR8=['north','northeast','east','southeast','south','southwest','west','northwest'];
+const compass=b=>DIR8[Math.round((((b%360)+360)%360)/45)%8];
+const AB8=['N','NE','E','SE','S','SW','W','NW'];
+const axisName=b=>['North–South','Northeast–Southwest','East–West','Northwest–Southeast'][Math.round((((b%180)+180)%180)/45)%4];
+const zoneLen=z=>{let s=0;for(let i=1;i<z.l.length;i++)s+=dist(z.l[i-1][0],z.l[i-1][1],z.l[i][0],z.l[i][1]);return s};
+
+// A road segment drawn as an outline (polygon): find its two ends, split the outline into
+// its two sides, and take the midpoints between them as the road's centre line.
+function centreline(ring){
+  const P=proj(ring[0][1],ring[0][0]),U=unproj(ring[0][1],ring[0][0]);
+  const pts=ring.map(q=>P(q[1],q[0]));
+  if(pts.length>2&&hyp(pts[0],pts[pts.length-1])<0.01)pts.pop();
+  if(pts.length<3)return null;
+  const st=Math.max(1,Math.floor(pts.length/300));let ia=0,ib=0,best=-1;
+  for(let i=0;i<pts.length;i+=st)for(let j=i+1;j<pts.length;j+=st){const d=hyp(pts[i],pts[j]);if(d>best){best=d;ia=i;ib=j}}
+  const a=resample(pts.slice(ia,ib+1),20),b=resample(pts.slice(ib).concat(pts.slice(0,ia+1)),20);
+  if(a.length<2||b.length<2)return null;
+  let w=0;const mid=a.map(p=>{const q=closestOn(b,p);w+=hyp(p,q);return [(p[0]+q[0])/2,(p[1]+q[1])/2]});
+  w=Math.min(Math.max(w/a.length/2,5),40);
+  // the rounded ends of the outline bend the centre line; cut 1.5 road-widths off each end
+  // and extend straight again in the road's direction so the segment keeps its length
+  let c=resample(mid,5);const cut=Math.ceil(w*1.5/5);
+  if(c.length>2*cut+6){
+    const s0=c[cut],s1=c[cut+5],e0=c[c.length-1-cut],e1=c[c.length-6-cut];
+    const ext=(p,q,d)=>{const l=hyp(p,q);return [p[0]+(p[0]-q[0])/l*d,p[1]+(p[1]-q[1])/l*d]};
+    c=[ext(s0,s1,hyp(s0,c[0])),...c.slice(cut,c.length-cut),ext(e0,e1,hyp(e0,c[c.length-1]))];
+  }
+  return {l:resample(c,25).map(p=>U(p[0],p[1])),w:Math.round(w)};
+}
+function lineCentre(coords){ // [[lon,lat],...] road line
+  if(coords.length<2)return null;
+  const P=proj(coords[0][1],coords[0][0]),U=unproj(coords[0][1],coords[0][0]);
+  return {l:resample(coords.map(q=>P(q[1],q[0])),25).map(p=>U(p[0],p[1])),w:12};
+}
+const zname=p=>{if(!p)return'';const s=p.StreetName??p.street??p.name??p.Name??p.NAME??p.title??p.location??'';
+  const x=[p.XStreet1,p.XStreet2].filter(Boolean).join(' to ');return (String(s)+(x?' ('+x+')':'')).trim()};
+function makeZone(c,p){
+  if(!c||c.l.length<2)return null;
+  const b=bearing(c.l[0][0],c.l[0][1],c.l[c.l.length-1][0],c.l[c.l.length-1][1]);
+  const sl=p?(p.speed_limi??p.speed_limit??p.SpeedLimit??p.SPEED_LIMIT??null):null;
+  const w=p&&+p.halfWidth>0?Math.min(+p.halfWidth,40):c.w;
+  const z={n:zname(p)||'Camera segment',sl:sl==null?null:+sl||null,o:axisName(b),b:Math.round(b%180),w,l:c.l};
+  if(p&&p.city)z.c=String(p.city);
+  return z;
+}
+
+// ---------- import ----------
+function parseData(text){
+  const pts=[],zs=[],ok=(a,b)=>isFinite(a)&&isFinite(b)&&Math.abs(a)<=90&&Math.abs(b)<=180&&!(+a===0&&+b===0);
+  const P=(a,b)=>{if(ok(a,b))pts.push([+(+a).toFixed(6),+(+b).toFixed(6)])};
+  const res=()=>({pts,zones:zs});
+  const t=text.trim();let m;
+  // GPX waypoints
+  const re=/<wpt[^>]*?lat="(-?[\d.]+)"[^>]*?lon="(-?[\d.]+)"/gi;while((m=re.exec(t)))P(m[1],m[2]);
+  const re2=/<wpt[^>]*?lon="(-?[\d.]+)"[^>]*?lat="(-?[\d.]+)"/gi;while((m=re2.exec(t)))P(m[2],m[1]);
+  if(pts.length)return res();
+  // KML: LineString → segment, anything else → points (KML is lon,lat,alt)
+  const k=/<(LineString|Point|LinearRing)[^>]*>[\s\S]*?<coordinates>([^<]+)<\/coordinates>/gi;
+  while((m=k.exec(t))){const c=m[2].trim().split(/\s+/).map(s=>s.split(',').map(Number)).filter(s=>ok(s[1],s[0]));
+    if(/LineString/i.test(m[1])&&c.length>1){const z=makeZone(lineCentre(c),null);if(z)zs.push(z)}else c.forEach(s=>P(s[1],s[0]))}
+  if(pts.length||zs.length)return res();
+  if(/^[\[{]/.test(t)){
+    try{
+      const j=JSON.parse(t);
+      if(j&&j.roadwatch){(j.points||[]).forEach(c=>P(c[0],c[1]));(j.zones||[]).forEach(z=>{if(z&&Array.isArray(z.l)&&z.l.length>1)zs.push(z)});return res()}
+      const keep=c=>c.filter(q=>ok(q[1],q[0]));
+      const line=(c,p)=>{const z=makeZone(lineCentre(keep(c)),p);if(z)zs.push(z)};
+      const poly=(rings,p)=>{const r=rings&&rings[0]&&keep(rings[0]);if(r&&r.length>=4){const z=makeZone(centreline(r),p);if(z)zs.push(z)}};
+      const geom=(g,p)=>{
+        if(!g)return;
+        switch(g.type){
+          case 'Point':P(g.coordinates[1],g.coordinates[0]);return;
+          case 'MultiPoint':g.coordinates.forEach(c=>P(c[1],c[0]));return;
+          case 'LineString':line(g.coordinates,p);return;
+          case 'MultiLineString':g.coordinates.forEach(c=>line(c,p));return;
+          case 'Polygon':poly(g.coordinates,p);return;
+          case 'MultiPolygon':g.coordinates.forEach(c=>poly(c,p));return;
+          case 'GeometryCollection':(g.geometries||[]).forEach(x=>geom(x,p));return;
+        }
+        if(g.paths)g.paths.forEach(c=>line(c,p));        // Esri polyline
+        else if(g.rings)poly(g.rings,p);                  // Esri polygon
+        else if(g.x!=null&&g.y!=null)P(g.y,g.x);           // Esri point
+      };
+      const feat=f=>{
+        if(!f)return;
+        if(f.type==='FeatureCollection')(f.features||[]).forEach(feat);
+        else if(f.type==='Feature')geom(f.geometry,f.properties);
+        else if(f.geometry)geom(f.geometry,f.attributes||f.properties);
+        else geom(f,null);
+      };
+      if(j&&(j.type||j.features)){
+        if(j.features&&!j.type)j.features.forEach(feat);else feat(j);
+        if(pts.length||zs.length)return res();
+      }
+      const walk=o=>{
+        if(Array.isArray(o)){
+          if(o.length>=2&&typeof o[0]==='number'&&typeof o[1]==='number')P(o[0],o[1]);
+          else o.forEach(walk);
+        }else if(o&&typeof o==='object'){
+          const la=o.lat??o.latitude??o.Latitude??o.y,lo=o.lon??o.lng??o.long??o.longitude??o.Longitude??o.x;
+          if(la!=null&&lo!=null&&ok(+la,+lo))P(+la,+lo);
+          else Object.values(o).forEach(walk);
+        }
+      };walk(j);
+      if(pts.length)return res();
+    }catch(e){}
+  }
+  // CSV / text: first two numbers on each line that look like coordinates
+  for(const line of t.split(/\r?\n/)){
+    const nums=line.match(/-?\d{1,3}\.\d+/g);
+    if(nums&&nums.length>=2)P(+nums[0],+nums[1]);
+  }
+  return res();
+}
+const ck=c=>c[0].toFixed(5)+','+c[1].toFixed(5);
+const zk=z=>z.n+'|'+ck(z.l[0])+'|'+ck(z.l[z.l.length-1]);
+function addData(d){
+  if(!d.pts.length&&!d.zones.length){log('No coordinates or road segments found.');return}
+  const rep=$('replace').checked;let ap=0,az=0;
+  const nc=rep?[]:cams.slice(),sc=new Set(nc.map(ck));
+  for(const c of d.pts){const k=ck(c);if(!sc.has(k)){sc.add(k);nc.push(c);ap++}}
+  const nz=rep?[]:zones.slice(),sz=new Set(nz.map(zk));
+  for(const z of d.zones){const k=zk(z);if(!sz.has(k)){sz.add(k);nz.push(z);az++}}
+  cams=nc;zones=nz;store.set('cams',cams);store.set('zones',zones);refresh();
+  log(`Found ${d.zones.length} segments and ${d.pts.length} single cameras; added ${az} and ${ap}.`);
+}
+$('imp').onclick=()=>addData(parseData($('paste').value));
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;addData(parseData(await f.text()));e.target.value=''};
+$('fetch').onclick=async()=>{
+  const u=$('url').value.trim();if(!u)return;
+  let txt;try{const r=await fetch(u);txt=await r.text()}
+  catch(e){log('Fetch blocked (site likely disallows it). Download the data and use Upload or paste instead.');return}
+  addData(parseData(txt));
+};
+// LADOT's public layer of approved speed camera road segments (found via speedcamla.com).
+// If LADOT publishes a new list this address changes; paste the new one into the Fetch box.
+const LADOT='https://services.arcgis.com/G3nmNsarwQblLhip/arcgis/rest/services/ApprovedLocations_04012026_view/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson';
+$('la').onclick=()=>{$('url').value=LADOT;log('Loading LADOT camera segments…');return $('fetch').onclick()};
+// Glendale has no public data feed; its 9 corridors are bundled with the app (glendale.geojson),
+// copied from the city's program map at glendalespeedsafety.com.
+$('gl').onclick=async()=>{
+  log('Loading Glendale camera segments…');
+  try{const r=await fetch('glendale.geojson');if(!r.ok)throw new Error(r.status);addData(parseData(await r.text()))}
+  catch(e){log('Could not load Glendale cameras: '+e.message)}
+};
+$('clr').onclick=()=>{if(confirm('Delete all camera segments and single cameras?')){cams=[];zones=[];store.set('cams',cams);store.set('zones',zones);refresh();log('Cleared.')}};
+$('exp').onclick=()=>{$('paste').value=JSON.stringify({roadwatch:2,points:cams,zones});log('Exported to the text box above. Copy it to keep a backup.')};
+$('mark').onclick=()=>{
+  if(!last){log('No GPS fix yet. Start tracking first.');return}
+  addData({pts:[[+last.lat.toFixed(6),+last.lon.toFixed(6)]],zones:[]});
+};
+
+// ---------- lookup grid (~0.02° cells) ----------
+const CELL=0.02;let gP=new Map(),gZ=new Map();
+const cellOf=(a,b)=>[Math.floor(a/CELL),Math.floor(b/CELL)];
+function put(g,a,b,v){const [i,j]=cellOf(a,b),k=i+','+j;let s=g.get(k);if(!s)g.set(k,s=new Set());s.add(v)}
+function buildGrid(){gP=new Map();gZ=new Map();cams.forEach((c,i)=>put(gP,c[0],c[1],i));zones.forEach((z,i)=>z.l.forEach(p=>put(gZ,p[0],p[1],i)))}
+function near(g,lat,lon,m){
+  const ri=Math.ceil(m/111000/CELL),rj=Math.ceil(m/(111000*Math.max(.2,Math.cos(lat*rad)))/CELL),[i0,j0]=cellOf(lat,lon),out=new Set();
+  for(let i=i0-ri;i<=i0+ri;i++)for(let j=j0-rj;j<=j0+rj;j++){const s=g.get(i+','+j);if(s)for(const v of s)out.add(v)}
+  return out;
+}
+
+// ---------- map ----------
+// Map tiles come from OpenStreetMap (needs signal); your position is drawn on the phone and never sent anywhere.
+let map=null,zLayer=null,pLayer=null,zLines=[],meMk=null,accC=null,guide=null,hiZ=-1,follow=true,firstFix=true;
+const ZSTYLE={color:'#ff5a36',weight:6,opacity:.9},HSTYLE={color:'#ffd23f',weight:10,opacity:1};
+function popupFor(z){const d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('span');d.className='pop';
+  b.textContent=z.n;s.textContent=(z.c?z.c+' · ':'')+z.o+' segment · '+fmtLen(zoneLen(z))+(z.sl?' · limit '+z.sl+' mph':'');d.append(b,s);return d}
+function initMap(){
+  if(!window.L){$('map').textContent='Map could not load.';$('follow').hidden=true;return}
+  map=L.map('map',{preferCanvas:true,zoomControl:false}).setView([34.05,-118.3],10);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+  zLayer=L.layerGroup().addTo(map);pLayer=L.layerGroup().addTo(map);
+  map.on('dragstart',()=>setFollow(false));
+  drawCams();
+}
+function setFollow(on){
+  follow=on;$('follow').classList.toggle('on',on);$('follow').textContent=on?'Following you':'Follow me';
+  if(on&&map&&last)map.setView([last.lat,last.lon],Math.max(map.getZoom(),16));
+}
+$('follow').onclick=()=>setFollow(!follow);
+function drawCams(){
+  if(!map)return;
+  zLayer.clearLayers();pLayer.clearLayers();zLines=[];hiZ=-1;
+  zones.forEach((z,i)=>{zLines[i]=L.polyline(z.l,ZSTYLE).bindPopup(()=>popupFor(z)).addTo(zLayer)});
+  cams.forEach(c=>L.circleMarker(c,{radius:7,color:'#fff',weight:2,fillColor:'#ff5a36',fillOpacity:1}).bindPopup('Camera').addTo(pLayer));
+  if(!last){const b=L.featureGroup([...zLayer.getLayers(),...pLayer.getLayers()]).getBounds();if(b.isValid())map.fitBounds(b,{padding:[20,20]})}
+}
+function showZone(i){ // from the segment list
+  if(!map||!zLines[i])return;
+  setFollow(false);$('mapcard').scrollIntoView({behavior:'smooth'});
+  map.fitBounds(zLines[i].getBounds(),{padding:[40,40],maxZoom:17});zLines[i].openPopup();
+}
+function updateMe(){
+  if(!map||!last)return;
+  const ll=[last.lat,last.lon];
+  if(!meMk){
+    accC=L.circle(ll,{radius:last.acc||10,color:'#4da3ff',weight:1,fillOpacity:.12,interactive:false}).addTo(map);
+    meMk=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="me"><div class="arr"></div><div class="dot"></div></div>',iconSize:[34,34],iconAnchor:[17,17]}),interactive:false,keyboard:false,zIndexOffset:1000}).addTo(map);
+  }else{meMk.setLatLng(ll);accC.setLatLng(ll).setRadius(last.acc||10)}
+  const el=meMk.getElement(),a=el&&el.querySelector('.arr');
+  if(a){a.style.display=last.h==null?'none':'';a.style.transform='rotate('+(last.h||0)+'deg)'}
+}
+// while warned: highlight that segment and draw a dashed line from you to where it starts
+function mapAlert(i,target){
+  if(!map)return;
+  if(hiZ!==i){mapClear();if(zLines[i]){zLines[i].setStyle(HSTYLE).bringToFront();hiZ=i}}
+  const me=[last.lat,last.lon];
+  if(target){if(!guide)guide=L.polyline([me,target],{color:'#ffd23f',weight:3,dashArray:'6 8',interactive:false}).addTo(map);else guide.setLatLngs([me,target])}
+  else if(guide){guide.remove();guide=null}
+  if(follow){if(target)map.fitBounds(L.latLngBounds([me,target]).pad(.35),{maxZoom:17,animate:false});else map.panTo(me,{animate:false})}
+}
+function mapClear(){
+  if(hiZ>=0&&zLines[hiZ])zLines[hiZ].setStyle(ZSTYLE);hiZ=-1;
+  if(guide){guide.remove();guide=null}
+}
+function mapFollow(){
+  if(!map||!last||!follow)return;
+  if(firstFix){map.setView([last.lat,last.lon],16);firstFix=false}else map.panTo([last.lat,last.lon],{animate:false});
+}
+
+// ---------- settings & lists ----------
+function fmtLen(m){return cfg.units==='mph'?(m/1609.34).toFixed(m<1609?2:1)+' mi':(m/1000).toFixed(m<1000?2:1)+' km'}
+function renderZones(){
+  const ul=$('zlist');ul.textContent='';
+  zones.forEach((z,i)=>{const li=document.createElement('li'),b=document.createElement('b'),s=document.createElement('small');
+    b.textContent=z.n;s.textContent=(z.c?z.c+' · ':'')+z.o+' segment · '+fmtLen(zoneLen(z))+(z.sl?' · limit '+z.sl+' mph':'');li.append(b,s);li.onclick=()=>showZone(i);ul.append(li)});
+}
+function refresh(){
+  $('spdU').textContent=cfg.units==='mph'?'mph':'km/h';
+  $('cnt').textContent=zones.length;$('zcnt').textContent=zones.length;$('pcnt').textContent=cams.length;
+  buildGrid();renderZones();drawCams();
+}
+function loadCfg(){for(const k in cfg){const e=$(k);if(!e)continue;e.type==='checkbox'?e.checked=cfg[k]:e.value=cfg[k]}refresh()}
+function saveCfg(){cfg={units:$('units').value,secs:+$('secs').value||20,minD:+$('minD').value||300,ahead:$('ahead').checked,snd:$('snd').checked,voice:$('voice').checked,vib:$('vib').checked,v2:true};store.set('cfg',cfg);loadCfg()}
+['units','secs','minD','ahead','snd','voice','vib'].forEach(k=>$(k).addEventListener('change',saveCfg));
+initMap();
+loadCfg();
+
+// ---------- alerts ----------
+let actx;
+function beep(){
+  if(!cfg.snd)return;
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    for(let i=0;i<3;i++){const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;o.connect(g);g.connect(actx.destination);
+      const t=actx.currentTime+i*.22;g.gain.setValueAtTime(.4,t);g.gain.exponentialRampToValueAtTime(.001,t+.16);o.start(t);o.stop(t+.17)}}catch(e){}
+}
+const fmtD=m=>cfg.units==='mph'?(m*3.281<1000?Math.round(m*3.281/10)*10+' ft':(m/1609.34).toFixed(1)+' mi'):(m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1)+' km');
+const spokenD=m=>fmtD(m).replace(/ ft$/,' feet').replace(/ mi$/,' miles').replace(/ km$/,' kilometres').replace(/ m$/,' metres');
+const ABBR={N:'North',S:'South',E:'East',W:'West',St:'Street',Ave:'Avenue',Av:'Avenue',Blvd:'Boulevard',Dr:'Drive',Rd:'Road',Pl:'Place',Wy:'Way',Hwy:'Highway',Pkwy:'Parkway',Ln:'Lane',Ct:'Court',Cyn:'Canyon',Mt:'Mount'};
+const spokenStreet=n=>n.replace(/\s*\(.*$/,'').split(/\s+/).map(w=>ABBR[w.replace(/\.$/,'')]||w).join(' ');
+function say(text){if(cfg.voice&&window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}}
+function buzz(){beep();if(cfg.vib&&navigator.vibrate)navigator.vibrate([300,100,300])}
+const alerted=new Map(); // id -> last time it applied
+let lastZone=null;
+function showAlert(big,sub){$('banner').classList.add('alert');$('bigline').textContent=big;$('subline').textContent=sub}
+
+// camera segment: one voice warning per pass; it repeats only after 3 min away from that segment
+function zoneAlert(z,s,id,h){
+  const tb=compass(h)+'bound';
+  showAlert(s.inside?'In camera segment':'Camera segment ahead',
+    z.n+' · '+z.o+' · you\'re '+tb+(s.inside?'':' · '+fmtD(s.d))+(z.sl?' · limit '+z.sl:''));
+  const now=Date.now(),prevT=alerted.get(id);alerted.set(id,now);
+  if(prevT&&now-prevT<180000)return;
+  buzz();
+  const st=spokenStreet(z.n),cont=lastZone&&lastZone.st===st&&now-lastZone.t<120000;   // next segment on the same street
+  lastZone={st,t:now};
+  say(cont?'Camera zone continues on '+st+(z.sl?'. Limit '+z.sl:'')+'.'
+    :'Speed camera '+(s.inside?'on this stretch':'ahead')+'. '+st+', '+tb+(s.inside?'':', in '+spokenD(s.d))+(z.sl?'. Limit '+z.sl:'')+'.');
+  log('ALERT '+z.n+' ('+z.o+') '+tb+' '+Math.round(s.d)+' m');
+}
+// single camera point
+function pointAlert(d,id){
+  showAlert('Camera ahead',fmtD(d));
+  const now=Date.now(),prevT=alerted.get(id);alerted.set(id,now);
+  if(prevT&&now-prevT<90000)return;
+  buzz();say('Speed camera ahead, '+spokenD(d)+'.');log('ALERT camera '+id+' '+Math.round(d)+' m');
+}
+$('test').onclick=()=>{zoneAlert(zones[0]||{n:'Test St',o:'North–South',sl:35},{inside:false,d:300},'test'+Date.now(),last&&last.h!=null?last.h:0);setTimeout(()=>idle(),5000)};
+function idle(){$('banner').classList.remove('alert');$('bigline').textContent=watchId==null?'Not tracking':'All clear';$('subline').textContent=watchId==null?'Tap Start to begin':'Watching…'}
+
+// Am I driving along this segment? Works in flat metres around me (I'm at 0,0).
+//  - on it: within the road's width of the centre line, and my heading matches the road there (either direction)
+//  - approaching: on the road's continuation past one end, within warning distance, heading into the segment
+const PAR=35; // degrees of heading difference still counted as "along the road"
+function zoneState(z,lat,lon,h,acc,warnD){
+  const P=proj(lat,lon),L=z.l.map(p=>P(p[0],p[1])),o=[0,0],n=L.length;
+  const tol=z.w+5+Math.min(acc||0,25);
+  let bd=1e9,bi=0;
+  for(let i=0;i<n-1;i++){const d=hyp(o,projSeg(o,L[i],L[i+1]));if(d<bd){bd=d;bi=i}}
+  if(bd<=tol)return lineDiff(brgXY(L[bi],L[bi+1]),h)<=PAR?{inside:true,d:0}:null;
+  let best=null;
+  for(const [e,k] of [[0,Math.min(3,n-1)],[n-1,Math.max(0,n-4)]]){
+    const E=L[e],ux=E[0]-L[k][0],uy=E[1]-L[k][1],ul=Math.hypot(ux,uy);if(!ul)continue;
+    const along=(-E[0]*ux-E[1]*uy)/ul,side=Math.abs(-E[0]*uy+E[1]*ux)/ul;   // my position relative to the road extended past this end
+    const inward=(Math.atan2(-ux,-uy)/rad+360)%360;
+    if(along>0&&along<=warnD&&side<=tol+Math.min(along*0.04,12)&&angDiff(h,inward)<=PAR&&(!best||along<best.d))best={inside:false,d:along,at:z.l[e]};
+  }
+  return best;
+}
+
+// ---------- tracking ----------
+// (tracking state is declared near the top)
+async function lock(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&watchId!=null)lock()});
+function onPos(p){
+  const {latitude:lat,longitude:lon,speed,heading,accuracy}=p.coords;
+  let sp=speed; // m/s, may be null
+  if(sp==null&&prev){sp=dist(prev.lat,prev.lon,lat,lon)/Math.max(1,(p.timestamp-prev.t)/1000)}
+  sp=sp||0;
+  let h=heading;
+  if((h==null||isNaN(h))&&prev&&dist(prev.lat,prev.lon,lat,lon)>5)h=bearing(prev.lat,prev.lon,lat,lon);
+  if(h!=null&&!isNaN(h)&&sp>1.5)hdgSmooth=h;
+  if(!prev||dist(prev.lat,prev.lon,lat,lon)>5)prev={lat,lon,t:p.timestamp};
+  last={lat,lon,sp,h:hdgSmooth,acc:accuracy};
+  $('spd').textContent=Math.round(cfg.units==='mph'?sp*2.237:sp*3.6);
+  $('hdg').textContent=hdgSmooth==null?'–':AB8[Math.round(hdgSmooth/45)%8]+' '+Math.round(hdgSmooth)+'°';
+  updateMe();
+  check();
+}
+function check(){
+  const {lat,lon,sp,h,acc}=last;
+  const warnD=Math.max(cfg.minD,sp*cfg.secs),moving=h!=null&&sp>1.5;
+  // camera segments: need a heading to know if I'm travelling along the road
+  if(moving){
+    let hit=null;
+    for(const i of near(gZ,lat,lon,warnD+100)){const s=zoneState(zones[i],lat,lon,h,acc,warnD);if(s&&(!hit||s.d<hit.d))hit={...s,i}}
+    if(hit){zoneAlert(zones[hit.i],hit,'z'+zk(zones[hit.i]),h);mapAlert(hit.i,hit.at||null);return}
+  }
+  // single cameras
+  let best=null,bd=1e9;
+  for(const i of near(gP,lat,lon,warnD)){
+    const c=cams[i],d=dist(lat,lon,c[0],c[1]);if(d>warnD||d>=bd)continue;
+    if(cfg.ahead&&sp>1.5&&(h==null||angDiff(bearing(lat,lon,c[0],c[1]),h)>50))continue;
+    best=c;bd=d;
+  }
+  if(best){pointAlert(bd,ck(best));mapAlert(-1,best);return}
+  mapClear();mapFollow();
+  if(watchId!=null){$('banner').classList.remove('alert');$('bigline').textContent='All clear';$('subline').textContent='Watching… GPS ±'+Math.round(acc)+' m'}
+}
+$('go').onclick=async()=>{
+  if(watchId!=null){navigator.geolocation.clearWatch(watchId);watchId=null;try{wake&&wake.release()}catch(e){}$('go').textContent='Start';$('go').classList.add('primary');idle();log('Stopped.');return}
+  if(!navigator.geolocation){log('Geolocation not supported.');return}
+  // unlock audio and speech on the tap
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
+  try{if(cfg.voice&&window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance('Road Watch on'))}catch(e){}
+  watchId=navigator.geolocation.watchPosition(onPos,e=>{log('GPS error: '+e.message);$('subline').textContent='GPS error: '+e.message},{enableHighAccuracy:true,maximumAge:1000,timeout:20000});
+  await lock();$('go').textContent='Stop';$('go').classList.remove('primary');idle();log('Tracking started. Keep this screen open.');
+};
+// offline support once hosted on https
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(e=>log('Offline mode unavailable: '+e.message));
+if(location.protocol!=='https:'&&!/^(localhost|127\.0\.0\.1)$/.test(location.hostname))log('GPS needs a secure (https) address. Open this app from its https link.');
+</script>
+</body>
+</html>
