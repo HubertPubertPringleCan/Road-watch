@@ -432,6 +432,7 @@ function loadCfg(){for(const k in cfg){const e=$(k);if(!e)continue;e.type==='che
   if(window.fillVoices)fillVoices();refresh()}
 function saveCfg(){cfg={units:$('units').value,secs:+$('secs').value||20,minD:(+$('minD').value||1000)/(cfg.units==='mph'?3.281:1),voiceName:$('voiceName').value,ahead:$('ahead').checked,snd:$('snd').checked,voice:$('voice').checked,vib:$('vib').checked,v2:true,v3:true};store.set('cfg',cfg);loadCfg()}
 ['units','secs','minD','ahead','snd','voice','voiceName','vib'].forEach(k=>$(k).addEventListener('change',saveCfg));
+$('voiceName').addEventListener('change',()=>say('Camera, 800 feet, limit 35'));   // hear the voice you just picked
 initMap();
 loadCfg();
 autoLoad();
@@ -470,9 +471,10 @@ function fillVoices(){
 if(window.speechSynthesis){fillVoices();speechSynthesis.onvoiceschanged=fillVoices}
 function say(text){
   if(!cfg.voice||!window.speechSynthesis)return;
-  speechSynthesis.cancel();
+  if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();   // cancelling an idle synth makes iOS drop the next line
   const u=new SpeechSynthesisUtterance(text),v=pickVoice();
   if(v){u.voice=v;u.lang=v.lang}u.rate=1;u.pitch=1;u.volume=1;
+  u.onstart=()=>log('Voice: '+(v?v.name:'phone default')+(v&&u.voice&&u.voice.name!==v.name?' (phone used '+u.voice.name+')':''));
   speechSynthesis.speak(u);
 }
 function buzz(){beep();if(cfg.vib&&navigator.vibrate)navigator.vibrate([300,100,300])}
