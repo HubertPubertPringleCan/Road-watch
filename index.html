@@ -435,6 +435,7 @@ function saveCfg(){cfg={units:$('units').value,secs:+$('secs').value||20,minD:(+
 $('voiceName').addEventListener('change',()=>say('Camera, 800 feet, limit 35'));   // hear the voice you just picked
 initMap();
 loadCfg();
+setTimeout(()=>{log('Build 12-11 voice-log. Voices on this phone: '+voices.filter(v=>/^en/i.test(v.lang)).map(v=>v.name).join(', '))},1500);
 autoLoad();
 
 // ---------- alerts ----------
