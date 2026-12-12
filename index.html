@@ -17,21 +17,26 @@
 <style>
   :root{--bg:#111418;--card:#1b2026;--fg:#e8ecf0;--mut:#8b96a3;--ok:#2fb36d;--warn:#ff5a36;--acc:#4da3ff}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 14px 40px}
+  body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,sans-serif;padding:calc(env(safe-area-inset-top) + 8px) 14px 40px}
   h1{font-size:18px;margin:14px 0 10px;font-weight:600}
   .card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
-  #banner{border-radius:18px;padding:22px 16px;text-align:center;background:var(--card);transition:background .2s}
+  #drive{display:flex;flex-direction:column;gap:8px;height:calc(100vh - 16px);height:calc(100dvh - env(safe-area-inset-top) - 16px);min-height:460px}
+  #drive>*{flex:none;margin:0!important}
+  #drive>#mapcard{flex:1 1 auto;min-height:0}
+  #banner{border-radius:18px;padding:12px 16px;text-align:center;background:var(--card);transition:background .2s}
   #banner.alert{background:var(--warn);animation:pulse .6s infinite alternate}
   @keyframes pulse{to{filter:brightness(1.25)}}
-  #bigline{font-size:30px;font-weight:700}
-  #subline{color:var(--mut);margin-top:4px}
+  #bigline{font-size:28px;font-weight:700;line-height:1.15}
+  #subline{color:var(--mut);margin-top:2px;font-size:14px}
   #banner.alert #subline{color:#fff}
   .row{display:flex;gap:8px;flex-wrap:wrap}
   button,label.btn{background:#2a323b;color:var(--fg);border:0;border-radius:10px;padding:12px 14px;font-size:15px;flex:1;min-width:120px;text-align:center}
   button.primary{background:var(--acc);color:#001}
   button.stop{background:#5a2a2a}
   .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
-  .stats b{display:block;font-size:20px}
+  #drive .card.stats{padding:8px 14px}
+  #ctl button{padding:11px 14px}
+  .stats b{display:block;font-size:19px;line-height:1.2}
   .stats span{color:var(--mut);font-size:12px}
   textarea,input[type=text],input[type=url],select,input[type=number]{width:100%;background:#0e1115;color:var(--fg);border:1px solid #2a323b;border-radius:10px;padding:10px;font-size:14px}
   textarea{height:90px;font-family:ui-monospace,monospace}
@@ -44,8 +49,8 @@
   #zlist li{padding:8px 0;border-top:1px solid #2a323b;font-size:14px}
   #zlist small{display:block}
   #zlist li{cursor:pointer}
-  #mapcard{padding:0;overflow:hidden;position:relative;margin-top:12px}
-  #map{height:46vh;min-height:260px;background:#0e1115}
+  #mapcard{padding:0;overflow:hidden;position:relative}
+  #map{height:100%;min-height:0;background:#0e1115}
   #map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}  /* dark map for night driving */
   .leaflet-container{font:13px/1.3 system-ui,sans-serif}
   .leaflet-control-attribution{background:#111418b0!important;color:var(--mut)!important}
@@ -60,8 +65,7 @@
 </style>
 </head>
 <body>
-<h1>Road Watch</h1>
-
+<div id="drive">
 <div id="banner"><div id="bigline">Not tracking</div><div id="subline">Tap Start to begin</div></div>
 
 <div class="card" id="mapcard">
@@ -75,10 +79,12 @@
   <div><b id="cnt">0</b><span>camera segments</span></div>
 </div>
 
-<div class="row" style="margin-bottom:12px">
+<div class="row" id="ctl">
   <button id="go" class="primary">Start</button>
   <button id="test">Test alert</button>
 </div>
+</div>
+<h1>Road Watch</h1>
 
 <div class="card">
   <b>Settings</b>
@@ -333,21 +339,25 @@ function near(g,lat,lon,m){
 
 // ---------- map ----------
 // Map tiles come from OpenStreetMap (needs signal); your position is drawn on the phone and never sent anywhere.
+let progUntil=0,autoPause=0;
+const prog=()=>{progUntil=Date.now()+700};
 let map=null,zLayer=null,pLayer=null,zLines=[],meMk=null,accC=null,guide=null,hiZ=-1,follow=true,firstFix=true;
 const ZSTYLE={color:'#ff5a36',weight:6,opacity:.9},HSTYLE={color:'#ffd23f',weight:10,opacity:1};
 function popupFor(z){const d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('span');d.className='pop';
   b.textContent=z.n;s.textContent=(z.c?z.c+' · ':'')+z.o+' segment · '+fmtLen(zoneLen(z))+(z.sl?' · limit '+z.sl+' mph':'');d.append(b,s);return d}
 function initMap(){
   if(!window.L){$('map').textContent='Map could not load.';$('follow').hidden=true;return}
-  map=L.map('map',{preferCanvas:true,zoomControl:false}).setView([34.05,-118.3],10);
+  map=L.map('map',{preferCanvas:true,zoomControl:false,zoomSnap:0.5}).setView([34.05,-118.3],10);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
   zLayer=L.layerGroup().addTo(map);pLayer=L.layerGroup().addTo(map);
   map.on('dragstart',()=>setFollow(false));
+  map.on('zoomstart',()=>{if(Date.now()>progUntil)autoPause=Date.now()+20000});   // you pinched: leave the zoom alone for 20 s
+  if(window.ResizeObserver)new ResizeObserver(()=>map.invalidateSize()).observe($('map'));
   drawCams();
 }
 function setFollow(on){
   follow=on;$('follow').classList.toggle('on',on);$('follow').textContent=on?'Following you':'Follow me';
-  if(on&&map&&last)map.setView([last.lat,last.lon],Math.max(map.getZoom(),16));
+  if(on&&map&&last){autoPause=0;mapFollow(true)}
 }
 $('follow').onclick=()=>setFollow(!follow);
 function drawCams(){
@@ -360,7 +370,7 @@ function drawCams(){
 function showZone(i){ // from the segment list
   if(!map||!zLines[i])return;
   setFollow(false);$('mapcard').scrollIntoView({behavior:'smooth'});
-  map.fitBounds(zLines[i].getBounds(),{padding:[40,40],maxZoom:17});zLines[i].openPopup();
+  prog();map.fitBounds(zLines[i].getBounds(),{padding:[40,40],maxZoom:17});zLines[i].openPopup();
 }
 function updateMe(){
   if(!map||!last)return;
@@ -379,17 +389,32 @@ function mapAlert(i,target){
   const me=[last.lat,last.lon];
   if(target){if(!guide)guide=L.polyline([me,target],{color:'#ffd23f',weight:3,dashArray:'6 8',interactive:false}).addTo(map);else guide.setLatLngs([me,target])}
   else if(guide){guide.remove();guide=null}
+  prog();
   if(follow){if(target)map.fitBounds(L.latLngBounds([me,target]).pad(.35),{maxZoom:17,animate:false});else map.panTo(me,{animate:false})}
 }
 function mapClear(){
   if(hiZ>=0&&zLines[hiZ])zLines[hiZ].setStyle(ZSTYLE);hiZ=-1;
   if(guide){guide.remove();guide=null}
 }
-function mapFollow(){
+// Following: keep me on the map and choose the zoom from the nearest camera in the direction I'm heading.
+// Nothing within ~3.5 km ahead → zoomed out (about 5 km tall); the closer the next camera, the more it zooms in.
+// I sit low on the screen while moving so more of the road ahead shows.
+function mapFollow(force){
   if(!map||!last||!follow)return;
-  if(firstFix){map.setView([last.lat,last.lon],16);firstFix=false}else map.panTo([last.lat,last.lon],{animate:false});
+  const {lat,lon,h,sp}=last,moving=h!=null&&sp>1.5,size=map.getSize();
+  let z=map.getZoom();
+  if(Date.now()>autoPause){
+    let dm=1e9;
+    const consider=(a,b)=>{const d=dist(lat,lon,a,b);if(d>=dm||d>3500)return;if(moving&&angDiff(bearing(lat,lon,a,b),h)>70)return;dm=d};
+    for(const i of near(gZ,lat,lon,3500))for(const p of zones[i].l)consider(p[0],p[1]);
+    for(const i of near(gP,lat,lon,3500))consider(cams[i][0],cams[i][1]);
+    const want=dm>=1e9?14:Math.log2(156543*Math.cos(lat*rad)*(size.y/2)/(Math.max(dm,200)*1.3)),c=Math.max(13,Math.min(17,want));
+    if(force||firstFix||Math.abs(c-z)>0.6)z=Math.round(c*2)/2;
+  }
+  let ctr=[lat,lon];
+  if(moving){const m=156543*Math.cos(lat*rad)/Math.pow(2,z)*size.y*0.2;ctr=[lat+Math.cos(h*rad)*m/110540,lon+Math.sin(h*rad)*m/(111320*Math.cos(lat*rad))]}
+  prog();map.setView(ctr,z,{animate:false});firstFix=false;
 }
-
 // ---------- settings & lists ----------
 function fmtLen(m){return cfg.units==='mph'?(m/1609.34).toFixed(m<1609?2:1)+' mi':(m/1000).toFixed(m<1000?2:1)+' km'}
 function renderZones(){
