@@ -83,11 +83,13 @@
 <div class="card">
   <b>Settings</b>
   <div class="sw"><span>Units</span><select id="units" style="width:auto"><option value="mph">mph / ft</option><option value="kph">km/h / m</option></select></div>
-  <div class="sw"><span>Warn this many seconds ahead</span><input id="secs" type="number" min="5" max="60" value="20" style="width:80px"></div>
-  <div class="sw"><span>Minimum warning distance (m)</span><input id="minD" type="number" min="100" max="2000" value="300" style="width:80px"></div>
+  <div class="sw"><span>…or this many seconds ahead, if farther</span><input id="secs" type="number" min="5" max="60" value="20" style="width:80px"></div>
+  <div class="sw"><span id="minDL">Minimum warning distance (ft)</span><input id="minD" type="number" min="300" max="6000" step="50" value="1000" style="width:80px"></div>
   <div class="sw"><span>Single cameras: only ahead of me</span><input id="ahead" type="checkbox" checked></div>
   <div class="sw"><span>Sound</span><input id="snd" type="checkbox" checked></div>
   <div class="sw"><span>Voice</span><input id="voice" type="checkbox" checked></div>
+  <div class="sw"><span>Voice style</span><select id="voiceName" style="width:auto;max-width:60%"><option value="">Automatic (best available)</option></select></div>
+  <small>For a more natural voice on iPhone: Settings → Accessibility → Spoken Content → Voices → English, and download an Enhanced or Premium one (e.g. Ava or Evan). It then shows up here.</small>
   <div class="sw"><span>Vibrate</span><input id="vib" type="checkbox" checked></div>
 </div>
 
@@ -99,10 +101,9 @@
 </div>
 
 <div class="card">
-  <b>Camera data</b><br><small>Stored only on this phone. Road segments (GeoJSON or Esri JSON lines/polygons) become camera segments; single points (lat,lon lines, GPX, JSON) become single cameras. <span id="pcnt">0</span> single cameras loaded.</small>
+  <b>Camera data</b><br><small>Los Angeles and Glendale load automatically (updated weekly). Stored only on this phone. Road segments (GeoJSON or Esri JSON lines/polygons) become camera segments; single points (lat,lon lines, GPX, JSON) become single cameras. <span id="pcnt">0</span> single cameras loaded.</small>
   <div class="row" style="margin:8px 0">
-    <button id="la" class="primary">Load Los Angeles cameras</button>
-    <button id="gl" class="primary">Load Glendale cameras</button>
+    <button id="la" class="primary">Reload Los Angeles + Glendale cameras</button>
   </div>
   <small>Glendale's 9 cameras are being installed now: warning notices only from January 2027, tickets from March 2027 (city schedule, may change).</small>
   <textarea id="paste" placeholder="37.7749,-122.4194&#10;34.0522,-118.2437"></textarea>
@@ -134,9 +135,10 @@ const store={
 // zones: camera road segments {n:name, sl:speed limit, o:"North–South", b:axis bearing 0–179, w:half road width (m), l:centre line [[lat,lon],...]}
 let cams=store.get('cams',[]).filter(c=>!c[2]);   // drop zone points saved by the previous version
 let zones=store.get('zones',[]);
+let voices=[];
 let watchId=null,last=null,prev=null,wake=null,hdgSmooth=null;   // tracking state
-let cfg=Object.assign({units:'mph',secs:20,minD:300,ahead:true,snd:true,voice:true,vib:true},store.get('cfg',{}));
-if(!cfg.v2){cfg.voice=true;cfg.v2=true;store.set('cfg',cfg)}   // voice is now on by default
+let cfg=Object.assign({units:'mph',secs:12,minD:305,ahead:true,snd:true,voice:true,vib:true,voiceName:''},store.get('cfg',{}));
+if(!cfg.v3){cfg.voice=true;cfg.secs=12;cfg.minD=305;cfg.v2=cfg.v3=true;store.set('cfg',cfg)}   // v3: shorter, earlier warnings (about 1,000 ft minimum)
 function log(m){const l=$('log');l.textContent=new Date().toLocaleTimeString()+' '+m+'\n'+l.textContent.slice(0,1500)}
 
 // ---------- geometry ----------
@@ -294,17 +296,22 @@ $('fetch').onclick=async()=>{
   catch(e){log('Fetch blocked (site likely disallows it). Download the data and use Upload or paste instead.');return}
   addData(parseData(txt));
 };
-// LADOT's public layer of approved speed camera road segments (found via speedcamla.com).
-// If LADOT publishes a new list this address changes; paste the new one into the Fetch box.
-const LADOT='https://services.arcgis.com/G3nmNsarwQblLhip/arcgis/rest/services/ApprovedLocations_04012026_view/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson';
-$('la').onclick=()=>{$('url').value=LADOT;log('Loading LADOT camera segments…');return $('fetch').onclick()};
-// Glendale has no public data feed; its 9 corridors are bundled with the app (glendale.geojson),
-// copied from the city's program map at glendalespeedsafety.com.
-$('gl').onclick=async()=>{
-  log('Loading Glendale camera segments…');
-  try{const r=await fetch('glendale.geojson');if(!r.ok)throw new Error(r.status);addData(parseData(await r.text()))}
-  catch(e){log('Could not load Glendale cameras: '+e.message)}
-};
+// Cameras load by themselves: la.geojson (refreshed weekly from LADOT's public feed by a GitHub Action)
+// and glendale.geojson (copied from the city's program map). Segments you added yourself are kept.
+const AUTO=['la.geojson','glendale.geojson'];
+const hash=s=>{let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h+':'+s.length};
+async function autoLoad(force){
+  const texts=[];
+  for(const f of AUTO){try{const r=await fetch(f,{cache:'no-cache'});if(!r.ok)throw new Error(r.status);texts.push(await r.text())}catch(e){log('Could not load '+f+': '+e.message)}}
+  if(texts.length<AUTO.length){if(!zones.length)log('Camera data not available yet. Connect once to load it.');return}
+  const sig=hash(texts.join(''));
+  if(!force&&store.get('src','')===sig&&zones.some(z=>z.a))return;
+  const nz=[];for(const t of texts)for(const z of parseData(t).zones){z.a=1;nz.push(z)}
+  if(!nz.length){log('Camera data was empty; kept what you had.');return}
+  zones=zones.filter(z=>!z.a).concat(nz);store.set('zones',zones);store.set('src',sig);refresh();
+  log('Loaded '+nz.length+' camera segments.');
+}
+$('la').onclick=()=>autoLoad(true);
 $('clr').onclick=()=>{if(confirm('Delete all camera segments and single cameras?')){cams=[];zones=[];store.set('cams',cams);store.set('zones',zones);refresh();log('Cleared.')}};
 $('exp').onclick=()=>{$('paste').value=JSON.stringify({roadwatch:2,points:cams,zones});log('Exported to the text box above. Copy it to keep a backup.')};
 $('mark').onclick=()=>{
@@ -394,74 +401,108 @@ function refresh(){
   $('cnt').textContent=zones.length;$('zcnt').textContent=zones.length;$('pcnt').textContent=cams.length;
   buildGrid();renderZones();drawCams();
 }
-function loadCfg(){for(const k in cfg){const e=$(k);if(!e)continue;e.type==='checkbox'?e.checked=cfg[k]:e.value=cfg[k]}refresh()}
-function saveCfg(){cfg={units:$('units').value,secs:+$('secs').value||20,minD:+$('minD').value||300,ahead:$('ahead').checked,snd:$('snd').checked,voice:$('voice').checked,vib:$('vib').checked,v2:true};store.set('cfg',cfg);loadCfg()}
-['units','secs','minD','ahead','snd','voice','vib'].forEach(k=>$(k).addEventListener('change',saveCfg));
+function loadCfg(){for(const k in cfg){const e=$(k);if(!e)continue;e.type==='checkbox'?e.checked=cfg[k]:e.value=cfg[k]}
+  $('minD').value=cfg.units==='mph'?Math.round(cfg.minD*3.281/50)*50:Math.round(cfg.minD/50)*50;$('minDL').textContent='Minimum warning distance ('+(cfg.units==='mph'?'ft':'m')+')';
+  if(window.fillVoices)fillVoices();refresh()}
+function saveCfg(){cfg={units:$('units').value,secs:+$('secs').value||20,minD:(+$('minD').value||1000)/(cfg.units==='mph'?3.281:1),voiceName:$('voiceName').value,ahead:$('ahead').checked,snd:$('snd').checked,voice:$('voice').checked,vib:$('vib').checked,v2:true,v3:true};store.set('cfg',cfg);loadCfg()}
+['units','secs','minD','ahead','snd','voice','voiceName','vib'].forEach(k=>$(k).addEventListener('change',saveCfg));
 initMap();
 loadCfg();
+autoLoad();
 
 // ---------- alerts ----------
 let actx;
 function beep(){
   if(!cfg.snd)return;
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();
-    for(let i=0;i<3;i++){const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;o.connect(g);g.connect(actx.destination);
-      const t=actx.currentTime+i*.22;g.gain.setValueAtTime(.4,t);g.gain.exponentialRampToValueAtTime(.001,t+.16);o.start(t);o.stop(t+.17)}}catch(e){}
+    for(let i=0;i<2;i++){const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;o.connect(g);g.connect(actx.destination);
+      const t=actx.currentTime+i*.15;g.gain.setValueAtTime(.3,t);g.gain.exponentialRampToValueAtTime(.001,t+.1);o.start(t);o.stop(t+.11)}}catch(e){}
 }
 const fmtD=m=>cfg.units==='mph'?(m*3.281<1000?Math.round(m*3.281/10)*10+' ft':(m/1609.34).toFixed(1)+' mi'):(m<1000?Math.round(m/10)*10+' m':(m/1000).toFixed(1)+' km');
-const spokenD=m=>fmtD(m).replace(/ ft$/,' feet').replace(/ mi$/,' miles').replace(/ km$/,' kilometres').replace(/ m$/,' metres');
+// spoken distance, rounded the way a person would say it: "800 feet", "1,500 feet"
+function sayD(m){
+  if(cfg.units==='mph'){const ft=m*3.281;if(ft>=5000)return (ft/5280).toFixed(1)+' miles';const r=ft<1000?50:100;return Math.max(r,Math.round(ft/r)*r)+' feet'}
+  if(m>=1000)return (m/1000).toFixed(1)+' kilometres';return Math.max(50,Math.round(m/50)*50)+' metres';
+}
 const ABBR={N:'North',S:'South',E:'East',W:'West',St:'Street',Ave:'Avenue',Av:'Avenue',Blvd:'Boulevard',Dr:'Drive',Rd:'Road',Pl:'Place',Wy:'Way',Hwy:'Highway',Pkwy:'Parkway',Ln:'Lane',Ct:'Court',Cyn:'Canyon',Mt:'Mount'};
 const spokenStreet=n=>n.replace(/\s*\(.*$/,'').split(/\s+/).map(w=>ABBR[w.replace(/\.$/,'')]||w).join(' ');
-function say(text){if(cfg.voice&&window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text))}}
+// pick the most natural-sounding English voice the phone has (Premium > Enhanced/Siri > known good names)
+const BAD=/compact|eloquence|novelty|whisper|bad news|good news|bells|boing|bubbles|cellos|jester|organ|trinoids|zarvox|albert|fred|junior|kathy|ralph|superstar|deranged|hysterical|princess|agnes|bahh|wobble/i;
+const NICE=/samantha|ava|allison|evan|nathan|nicky|zoe|tom|aaron|susan|google us|aria|jenny|guy|natural|neural/i;
+function pickVoice(){
+  if(cfg.voiceName){const v=voices.find(v=>v.voiceURI===cfg.voiceName);if(v)return v}
+  const en=voices.filter(v=>/^en[-_]/i.test(v.lang)&&!BAD.test(v.name)).sort((a,b)=>(/en[-_]US/i.test(b.lang)-/en[-_]US/i.test(a.lang)));
+  return en.find(v=>/premium/i.test(v.name))||en.find(v=>/enhanced|siri/i.test(v.name))||en.find(v=>NICE.test(v.name))||en[0]||null;
+}
+function fillVoices(){
+  if(!window.speechSynthesis)return;
+  voices=speechSynthesis.getVoices();const sel=$('voiceName');
+  sel.length=1;
+  voices.filter(v=>/^en[-_]/i.test(v.lang)).forEach(v=>{const o=document.createElement('option');o.value=v.voiceURI;o.textContent=v.name+' ('+v.lang+')';sel.append(o)});
+  sel.value=voices.some(v=>v.voiceURI===cfg.voiceName)?cfg.voiceName:'';
+}
+if(window.speechSynthesis){fillVoices();speechSynthesis.onvoiceschanged=fillVoices}
+function say(text){
+  if(!cfg.voice||!window.speechSynthesis)return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text),v=pickVoice();
+  if(v){u.voice=v;u.lang=v.lang}u.rate=1;u.pitch=1;u.volume=1;
+  speechSynthesis.speak(u);
+}
 function buzz(){beep();if(cfg.vib&&navigator.vibrate)navigator.vibrate([300,100,300])}
 const alerted=new Map(); // id -> last time it applied
-let lastZone=null;
+let lastHit={t:0,st:''};
 function showAlert(big,sub){$('banner').classList.add('alert');$('bigline').textContent=big;$('subline').textContent=sub}
-
-// camera segment: one voice warning per pass; it repeats only after 3 min away from that segment
+const limitWord=z=>z.sl?'. Limit '+(cfg.units==='mph'?z.sl:Math.round(z.sl*1.609/5)*5)+'.':'.';
+// Camera segment. Voice says one short line, once, as you approach: "Speed camera, 800 feet. Limit 35."
+// No voice if you're already inside the segment, if it's the next segment on the same street, or if you were just here.
 function zoneAlert(z,s,id,h){
-  const tb=compass(h)+'bound';
+  const tb=compass(h)+'bound',now=Date.now(),st=spokenStreet(z.n),sp=last?last.sp:0;
   showAlert(s.inside?'In camera segment':'Camera segment ahead',
     z.n+' · '+z.o+' · you\'re '+tb+(s.inside?'':' · '+fmtD(s.d))+(z.sl?' · limit '+z.sl:''));
-  const now=Date.now(),prevT=alerted.get(id);alerted.set(id,now);
-  if(prevT&&now-prevT<180000)return;
+  const cont=lastHit.st===st&&now-lastHit.t<20000,prevT=alerted.get(id);
+  lastHit={t:now,st};alerted.set(id,now);
+  if(cont||s.inside||(prevT&&now-prevT<180000))return;
   buzz();
-  const st=spokenStreet(z.n),cont=lastZone&&lastZone.st===st&&now-lastZone.t<120000;   // next segment on the same street
-  lastZone={st,t:now};
-  say(cont?'Camera zone continues on '+st+(z.sl?'. Limit '+z.sl:'')+'.'
-    :'Speed camera '+(s.inside?'on this stretch':'ahead')+'. '+st+', '+tb+(s.inside?'':', in '+spokenD(s.d))+(z.sl?'. Limit '+z.sl:'')+'.');
+  // the distance is what it will be when the sentence ends (about 2.5 s of driving from now)
+  setTimeout(()=>say('Speed camera, '+sayD(Math.max(0,s.d-sp*2.5))+limitWord(z)),cfg.snd?300:0);
   log('ALERT '+z.n+' ('+z.o+') '+tb+' '+Math.round(s.d)+' m');
 }
 // single camera point
 function pointAlert(d,id){
   showAlert('Camera ahead',fmtD(d));
-  const now=Date.now(),prevT=alerted.get(id);alerted.set(id,now);
+  const now=Date.now(),prevT=alerted.get(id),sp=last?last.sp:0;alerted.set(id,now);
   if(prevT&&now-prevT<90000)return;
-  buzz();say('Speed camera ahead, '+spokenD(d)+'.');log('ALERT camera '+id+' '+Math.round(d)+' m');
+  buzz();setTimeout(()=>say('Speed camera, '+sayD(Math.max(0,d-sp*2.5))+'.'),cfg.snd?300:0);log('ALERT camera '+id+' '+Math.round(d)+' m');
 }
-$('test').onclick=()=>{zoneAlert(zones[0]||{n:'Test St',o:'North–South',sl:35},{inside:false,d:300},'test'+Date.now(),last&&last.h!=null?last.h:0);setTimeout(()=>idle(),5000)};
+$('test').onclick=()=>{lastHit={t:0,st:''};zoneAlert(zones[0]||{n:'Test St',o:'North–South',sl:35},{inside:false,d:305},'test'+Date.now(),last&&last.h!=null?last.h:0);setTimeout(()=>idle(),5000)};
 function idle(){$('banner').classList.remove('alert');$('bigline').textContent=watchId==null?'Not tracking':'All clear';$('subline').textContent=watchId==null?'Tap Start to begin':'Watching…'}
 
 // Am I driving along this segment? Works in flat metres around me (I'm at 0,0).
 //  - on it: within the road's width of the centre line, and my heading matches the road there (either direction)
 //  - approaching: on the road's continuation past one end, within warning distance, heading into the segment
-const PAR=35; // degrees of heading difference still counted as "along the road"
+const PAR=40; // degrees of heading difference still counted as "along the road"
 function zoneState(z,lat,lon,h,acc,warnD){
   const P=proj(lat,lon),L=z.l.map(p=>P(p[0],p[1])),o=[0,0],n=L.length;
   const tol=z.w+5+Math.min(acc||0,25);
   let bd=1e9,bi=0;
   for(let i=0;i<n-1;i++){const d=hyp(o,projSeg(o,L[i],L[i+1]));if(d<bd){bd=d;bi=i}}
   if(bd<=tol)return lineDiff(brgXY(L[bi],L[bi+1]),h)<=PAR?{inside:true,d:0}:null;
+  // Approaching: look at each end of the segment. It counts if the end is within warning distance,
+  // roughly straight ahead (within 35° of my heading, and not further sideways than the road's width
+  // allows), and the road there runs the way I'm going. Judging by the direction to the end rather than
+  // a straight extension of the road means a curved approach still warns early.
   let best=null;
-  for(const [e,k] of [[0,Math.min(3,n-1)],[n-1,Math.max(0,n-4)]]){
-    const E=L[e],ux=E[0]-L[k][0],uy=E[1]-L[k][1],ul=Math.hypot(ux,uy);if(!ul)continue;
-    const along=(-E[0]*ux-E[1]*uy)/ul,side=Math.abs(-E[0]*uy+E[1]*ux)/ul;   // my position relative to the road extended past this end
-    const inward=(Math.atan2(-ux,-uy)/rad+360)%360;
-    if(along>0&&along<=warnD&&side<=tol+Math.min(along*0.04,12)&&angDiff(h,inward)<=PAR&&(!best||along<best.d))best={inside:false,d:along,at:z.l[e]};
+  for(const [e,dir] of [[0,1],[n-1,-1]]){
+    const E=L[e];let k=e+dir;while(k>0&&k<n-1&&hyp(E,L[k])<40)k+=dir;
+    const inward=brgXY(E,L[k]),D=Math.hypot(E[0],E[1]);
+    if(D<1||D>warnD)continue;
+    const off=angDiff(brgXY(o,E),h);
+    if(off>35||angDiff(h,inward)>45||D*Math.sin(off*rad)>tol+5+Math.min(D*0.03,9))continue;
+    if(!best||D<best.d)best={inside:false,d:D,at:z.l[e]};
   }
   return best;
 }
-
 // ---------- tracking ----------
 // (tracking state is declared near the top)
 async function lock(){try{if('wakeLock' in navigator)wake=await navigator.wakeLock.request('screen')}catch(e){}}
@@ -506,7 +547,7 @@ $('go').onclick=async()=>{
   if(!navigator.geolocation){log('Geolocation not supported.');return}
   // unlock audio and speech on the tap
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
-  try{if(cfg.voice&&window.speechSynthesis)speechSynthesis.speak(new SpeechSynthesisUtterance('Road Watch on'))}catch(e){}
+  try{if(cfg.voice&&window.speechSynthesis){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}
   watchId=navigator.geolocation.watchPosition(onPos,e=>{log('GPS error: '+e.message);$('subline').textContent='GPS error: '+e.message},{enableHighAccuracy:true,maximumAge:1000,timeout:20000});
   await lock();$('go').textContent='Stop';$('go').classList.remove('primary');idle();log('Tracking started. Keep this screen open.');
 };
