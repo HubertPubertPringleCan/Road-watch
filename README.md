@@ -3,7 +3,7 @@
 A personal web app that uses your phone's GPS to warn you about speed cameras ahead.
 
 - Live map showing where you are and every camera segment (red lines)
-- One short voice warning as you approach a camera segment ("Speed camera, 800 feet. Limit 35."), only when you're driving along that road, not across it
+- One short voice warning as you approach a camera segment ("Speed camera, 800 feet. Limit 35."), only when you are travelling on that street. Side streets, parallel streets and crossings stay silent. Turn onto a segment and you get "Speed camera zone. Limit 35."
 - Camera data for Los Angeles (LADOT's public feed) and Glendale (bundled from the city's program map)
 - Works offline once installed; your location never leaves your phone
 

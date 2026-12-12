@@ -136,6 +136,7 @@ const store={
 let cams=store.get('cams',[]).filter(c=>!c[2]);   // drop zone points saved by the previous version
 let zones=store.get('zones',[]);
 let voices=[];
+let trail=[];   // positions at least 10 m apart, newest last
 let watchId=null,last=null,prev=null,wake=null,hdgSmooth=null;   // tracking state
 let cfg=Object.assign({units:'mph',secs:12,minD:305,ahead:true,snd:true,voice:true,vib:true,voiceName:''},store.get('cfg',{}));
 if(!cfg.v3){cfg.voice=true;cfg.secs=12;cfg.minD=305;cfg.v2=cfg.v3=true;store.set('cfg',cfg)}   // v3: shorter, earlier warnings (about 1,000 ft minimum)
@@ -455,15 +456,16 @@ let lastHit={t:0,st:''};
 function showAlert(big,sub){$('banner').classList.add('alert');$('bigline').textContent=big;$('subline').textContent=sub}
 const limitWord=z=>z.sl?'. Limit '+(cfg.units==='mph'?z.sl:Math.round(z.sl*1.609/5)*5)+'.':'.';
 // Camera segment. Voice says one short line, once, as you approach: "Speed camera, 800 feet. Limit 35."
-// No voice if you're already inside the segment, if it's the next segment on the same street, or if you were just here.
+// If you turn onto a segment you get "Speed camera zone. Limit 35." Silent for the next segment on the same street or if you were just here.
 function zoneAlert(z,s,id,h){
   const tb=compass(h)+'bound',now=Date.now(),st=spokenStreet(z.n),sp=last?last.sp:0;
   showAlert(s.inside?'In camera segment':'Camera segment ahead',
     z.n+' · '+z.o+' · you\'re '+tb+(s.inside?'':' · '+fmtD(s.d))+(z.sl?' · limit '+z.sl:''));
   const cont=lastHit.st===st&&now-lastHit.t<20000,prevT=alerted.get(id);
   lastHit={t:now,st};alerted.set(id,now);
-  if(cont||s.inside||(prevT&&now-prevT<180000))return;
+  if(cont||(prevT&&now-prevT<180000))return;
   buzz();
+  if(s.inside){setTimeout(()=>say('Speed camera zone'+limitWord(z)),cfg.snd?300:0);log('ENTERED '+z.n+' ('+z.o+') '+tb);return}
   // the distance is what it will be when the sentence ends (about 2.5 s of driving from now)
   setTimeout(()=>say('Speed camera, '+sayD(Math.max(0,s.d-sp*2.5))+limitWord(z)),cfg.snd?300:0);
   log('ALERT '+z.n+' ('+z.o+') '+tb+' '+Math.round(s.d)+' m');
@@ -482,23 +484,24 @@ function idle(){$('banner').classList.remove('alert');$('bigline').textContent=w
 //  - on it: within the road's width of the centre line, and my heading matches the road there (either direction)
 //  - approaching: on the road's continuation past one end, within warning distance, heading into the segment
 const PAR=40; // degrees of heading difference still counted as "along the road"
-function zoneState(z,lat,lon,h,acc,warnD){
+function zoneState(z,lat,lon,h,acc,warnD,ref){
   const P=proj(lat,lon),L=z.l.map(p=>P(p[0],p[1])),o=[0,0],n=L.length;
   const tol=z.w+5+Math.min(acc||0,25);
   let bd=1e9,bi=0;
   for(let i=0;i<n-1;i++){const d=hyp(o,projSeg(o,L[i],L[i+1]));if(d<bd){bd=d;bi=i}}
   if(bd<=tol)return lineDiff(brgXY(L[bi],L[bi+1]),h)<=PAR?{inside:true,d:0}:null;
-  // Approaching: look at each end of the segment. It counts if the end is within warning distance,
-  // roughly straight ahead (within 35° of my heading, and not further sideways than the road's width
-  // allows), and the road there runs the way I'm going. Judging by the direction to the end rather than
-  // a straight extension of the road means a curved approach still warns early.
+  // Approaching: only if I'm travelling ON the street this segment is on. The end must be ahead, my heading
+  // must match the road there, I must sit on the road's straight extension, and where I was ~100 m ago
+  // must be on that same extension (so a side street, parallel street or crossing road never counts).
+  const R=ref?P(ref[0],ref[1]):null;
   let best=null;
-  for(const [e,dir] of [[0,1],[n-1,-1]]){
+  if(R)for(const [e,dir] of [[0,1],[n-1,-1]]){
     const E=L[e];let k=e+dir;while(k>0&&k<n-1&&hyp(E,L[k])<40)k+=dir;
-    const inward=brgXY(E,L[k]),D=Math.hypot(E[0],E[1]);
-    if(D<1||D>warnD)continue;
-    const off=angDiff(brgXY(o,E),h);
-    if(off>35||angDiff(h,inward)>45||D*Math.sin(off*rad)>tol+5+Math.min(D*0.03,9))continue;
+    const inward=brgXY(E,L[k]),ux=Math.sin(inward*rad),uy=Math.cos(inward*rad);
+    const along=p=>-((p[0]-E[0])*ux+(p[1]-E[1])*uy),side=p=>Math.abs((p[0]-E[0])*uy-(p[1]-E[1])*ux);
+    const D=along(o);
+    if(D<1||D>warnD||angDiff(h,inward)>35||side(o)>tol+4)continue;
+    if(along(R)<=D+20||side(R)>tol+10)continue;
     if(!best||D<best.d)best={inside:false,d:D,at:z.l[e]};
   }
   return best;
@@ -519,6 +522,7 @@ function onPos(p){
   last={lat,lon,sp,h:hdgSmooth,acc:accuracy};
   $('spd').textContent=Math.round(cfg.units==='mph'?sp*2.237:sp*3.6);
   $('hdg').textContent=hdgSmooth==null?'–':AB8[Math.round(hdgSmooth/45)%8]+' '+Math.round(hdgSmooth)+'°';
+  if(!trail.length||dist(trail[trail.length-1][0],trail[trail.length-1][1],lat,lon)>=10){trail.push([lat,lon]);if(trail.length>30)trail.shift()}
   updateMe();
   check();
 }
@@ -528,7 +532,8 @@ function check(){
   // camera segments: need a heading to know if I'm travelling along the road
   if(moving){
     let hit=null;
-    for(const i of near(gZ,lat,lon,warnD+100)){const s=zoneState(zones[i],lat,lon,h,acc,warnD);if(s&&(!hit||s.d<hit.d))hit={...s,i}}
+    let ref=null;for(let j=trail.length-1;j>=0;j--)if(dist(lat,lon,trail[j][0],trail[j][1])>=80){ref=trail[j];break}
+    for(const i of near(gZ,lat,lon,warnD+100)){const s=zoneState(zones[i],lat,lon,h,acc,warnD,ref);if(s&&(!hit||s.d<hit.d))hit={...s,i}}
     if(hit){zoneAlert(zones[hit.i],hit,'z'+zk(zones[hit.i]),h);mapAlert(hit.i,hit.at||null);return}
   }
   // single cameras
@@ -548,7 +553,7 @@ $('go').onclick=async()=>{
   // unlock audio and speech on the tap
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
   try{if(cfg.voice&&window.speechSynthesis){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}
-  watchId=navigator.geolocation.watchPosition(onPos,e=>{log('GPS error: '+e.message);$('subline').textContent='GPS error: '+e.message},{enableHighAccuracy:true,maximumAge:1000,timeout:20000});
+  trail=[];watchId=navigator.geolocation.watchPosition(onPos,e=>{log('GPS error: '+e.message);$('subline').textContent='GPS error: '+e.message},{enableHighAccuracy:true,maximumAge:1000,timeout:20000});
   await lock();$('go').textContent='Stop';$('go').classList.remove('primary');idle();log('Tracking started. Keep this screen open.');
 };
 // offline support once hosted on https
