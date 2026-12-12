@@ -479,9 +479,9 @@ function buzz(){beep();if(cfg.vib&&navigator.vibrate)navigator.vibrate([300,100,
 const alerted=new Map(); // id -> last time it applied
 let lastHit={t:0,st:''};
 function showAlert(big,sub){$('banner').classList.add('alert');$('bigline').textContent=big;$('subline').textContent=sub}
-const limitWord=z=>z.sl?'. Limit '+(cfg.units==='mph'?z.sl:Math.round(z.sl*1.609/5)*5)+'.':'.';
+const limitWord=z=>z.sl?', limit '+(cfg.units==='mph'?z.sl:Math.round(z.sl*1.609/5)*5):'';
 // Camera segment. Voice says one short line, once, as you approach: "Speed camera, 800 feet. Limit 35."
-// If you turn onto a segment you get "Speed camera zone. Limit 35." Silent for the next segment on the same street or if you were just here.
+// If you turn onto a segment you get "Camera, limit 35" Silent for the next segment on the same street or if you were just here.
 function zoneAlert(z,s,id,h){
   const tb=compass(h)+'bound',now=Date.now(),st=spokenStreet(z.n),sp=last?last.sp:0;
   showAlert(s.inside?'In camera segment':'Camera segment ahead',
@@ -490,9 +490,9 @@ function zoneAlert(z,s,id,h){
   lastHit={t:now,st};alerted.set(id,now);
   if(cont||(prevT&&now-prevT<180000))return;
   buzz();
-  if(s.inside){setTimeout(()=>say('Speed camera zone'+limitWord(z)),cfg.snd?300:0);log('ENTERED '+z.n+' ('+z.o+') '+tb);return}
+  if(s.inside){setTimeout(()=>say('Camera'+limitWord(z)),cfg.snd?300:0);log('ENTERED '+z.n+' ('+z.o+') '+tb);return}
   // the distance is what it will be when the sentence ends (about 2.5 s of driving from now)
-  setTimeout(()=>say('Speed camera, '+sayD(Math.max(0,s.d-sp*2.5))+limitWord(z)),cfg.snd?300:0);
+  setTimeout(()=>say('Camera, '+sayD(Math.max(0,s.d-sp*2.5))+limitWord(z)),cfg.snd?300:0);
   log('ALERT '+z.n+' ('+z.o+') '+tb+' '+Math.round(s.d)+' m');
 }
 // single camera point
@@ -500,7 +500,7 @@ function pointAlert(d,id){
   showAlert('Camera ahead',fmtD(d));
   const now=Date.now(),prevT=alerted.get(id),sp=last?last.sp:0;alerted.set(id,now);
   if(prevT&&now-prevT<90000)return;
-  buzz();setTimeout(()=>say('Speed camera, '+sayD(Math.max(0,d-sp*2.5))+'.'),cfg.snd?300:0);log('ALERT camera '+id+' '+Math.round(d)+' m');
+  buzz();setTimeout(()=>say('Camera, '+sayD(Math.max(0,d-sp*2.5))),cfg.snd?300:0);log('ALERT camera '+id+' '+Math.round(d)+' m');
 }
 $('test').onclick=()=>{lastHit={t:0,st:''};zoneAlert(zones[0]||{n:'Test St',o:'North–South',sl:35},{inside:false,d:305},'test'+Date.now(),last&&last.h!=null?last.h:0);setTimeout(()=>idle(),5000)};
 function idle(){$('banner').classList.remove('alert');$('bigline').textContent=watchId==null?'Not tracking':'All clear';$('subline').textContent=watchId==null?'Tap Start to begin':'Watching…'}
